@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WWII Radio Mission</title>
+    <style>
+        /* ==================== RETRO RADIO STYLES ==================== */
+        body {
+            margin: 0;
+            padding: 0;
+            background: #1a1510;
+            font-family: 'Courier New', monospace;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        .radio-container {
+            width: 700px;
+            background: linear-gradient(145deg, #8b6f47, #5c4a32);
+            border-radius: 15px;
+            padding: 25px;
+            box-shadow: 
+                inset 0 0 20px rgba(0,0,0,0.5),
+                0 10px 30px rgba(0,0,0,0.6);
+            border: 8px solid #3d3024;
+        }
+
+        .radio-header {
+            text-align: center;
+            color: #d4c5a9;
+            margin-bottom: 15px;
+            font-size: 1.4em;
+            text-shadow: 2px 2px 3px rgba(0,0,0,0.6);
+        }
+
+        .radio-screen {
+            background: #0a0f0a;
+            border: 5px solid #2d2418;
+            border-radius: 8px;
+            padding: 10px;
+            margin-bottom: 15px;
+            box-shadow: inset 0 0 30px rgba(0,0,0,0.8);
+        }
+
+        canvas {
+            display: block;
+            background: #0d140d;
+            border-radius: 4px;
+        }
+
+        .radio-controls {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 15px;
+        }
+
+        button {
+            background: linear-gradient(145deg, #a67c52, #7a5e3d);
+            border: 3px solid #3d3024;
+            color: #f0e6d2;
+            padding: 12px 25px;
+            font-family: 'Courier New', monospace;
+            font-size: 1em;
+            cursor: pointer;
+            border-radius: 8px;
+            box-shadow: 
+                inset 0 3px 6px rgba(255,255,255,0.2),
+                0 4px 8px rgba(0,0,0,0.4);
+        }
+
+        button:hover {
+            background: linear-gradient(145deg, #b89367, #8c6a45);
+        }
+
+        .message-box {
+            background: #1e2a1e;
+            border: 3px solid #2d2418;
+            padding: 10px;
+            margin-top: 10px;
+            color: #7fff7f;
+            font-size: 0.9em;
+            min-height: 50px;
+            border-radius: 5px;
+        }
+
+        .stats-bar {
+            display: flex;
+            justify-content: space-around;
+            margin-top: 10px;
+            color: #c9b896;
+            font-size: 0.9em;
+        }
+    </style>
+</head>
+<body>
+    <div class="radio-container">
+        <h1 class="radio-header">📻 HQ RADIO TRANSMISSION 📻</h1>
+        
+        <div class="radio-screen">
+            <canvas id="gameCanvas" width="600" height="400"></canvas>
+        </div>
+
+        <div class="message-box" id="messageBox">
+            Click START to begin your mission, soldier! Use ← → arrows to move.
+        </div>
+
+        <div class="stats-bar">
+            <span>Score: <strong id="scoreDisplay">0</strong></span>
+            <span>Targets: <strong id="targetCount">0</strong></span>
+        </div>
+
+        <div class="radio-controls">
+            <button id="startBtn">START TRANSMISSION</button>
+            <button id="speakBtn">🎙️ SPEAK TO HQ</button>
+            <button id="pauseBtn">PAUSE</button>
+        </div>
+
+        <div style="text-align: center; color: #a8967d; margin-top: 10px; font-size: 0.85em;">
+            ← → to move | Collect green supplies, avoid red enemies!
+        </div>
+    </div>
+
+    <script>
+        // ==================== GAME VARIABLES ====================
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        let gameRunning = false;
+        let score = 0;
+        let player = { x: 300, y: 350, width: 40, height: 30, speed: 6 };
+        let targets = [];
+        let enemies = [];
+        
+        // Speech synthesis for radio voice
+        const synth = window.speechSynthesis;
+
+        // ==================== RADIO VOICE FUNCTION ====================
+        function speakRadio(text) {
+            if (synth.speaking) synth.cancel();
+            
+            const utterance = new SpeechSynthesisUtterance(text);
+            
+            // Make it sound more "radio-like"
+            utterance.rate = 1.1;      // Slightly faster (urgent transmission)
+            utterance.pitch = 0.95;    // Slightly deeper
+            utterance.volume = 0.9;
+            
+            document.getElementById('messageBox').textContent = text;
+            synth.speak(utterance);
+        }
+
+        // ==================== STATIC NOISE GENERATOR ====================
+        function createStaticNoise() {
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            
+            return function playStatic(duration = 0.3) {
+                const bufferSize = audioCtx.sampleRate * duration;
+                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const data = buffer.getChannelData(0);
+                
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = Math.random() * 2 - 1; // Random noise
+                }
+
+                const source = audioCtx.createBufferSource();
+                source.buffer = buffer;
+                
+                const gainNode = audioCtx.createGain();
+                gainNode.gain.value = 0.15; // Low volume
+                
+                source.connect(gainNode);
+                gainNode.connect(audioCtx.destination);
+                source.start();
+
+                // Visual static effect on canvas
+                ctx.fillStyle = `rgba(255, 255, 255, ${Math.random() * 0.3})`;
+                for (let i = 0; i < 10; i++) {
+                    ctx.fillRect(Math.random() * canvas.width, Math.random() * canvas.height, 2, 2);
+                }
+            };
+        }
+
+        const playStatic = createStaticNoise();
+
+        // ==================== GAME FUNCTIONS ====================
+        function spawnTarget() {
+            targets.push({
+                x: Math.random() * (canvas.width - 30),
+                y: Math.random() * 150 + 20,
+                width: 20,
+                height: 20,
+                speed: 2 + Math.random() * 2
+            });
+        }
+
+        function spawnEnemy() {
+            enemies.push({
+                x: Math.random() * (canvas.width - 35),
+                y: Math.random() * 100 + 10,
+                width: 35,
+                height: 25,
+                speed: 3 + Math.random() * 2.5
+            });
+        }
+
+        function drawPlayer() {
+            ctx.fillStyle = '#4a8c4a'; // Green tank
+            ctx.fillRect(player.x, player.y, player.width, player.height);
+            
+            // Tank turret
+            ctx.fillStyle = '#3d7a3d';
+            ctx.fillRect(player.x + 15, player.y - 8, 10, 12);
+        }
+
+        function drawTargets() {
+            targets.forEach(target => {
+                ctx.fillStyle = '#5fff5f'; // Bright green supply crate
+                ctx.fillRect(target.x, target.y, target.width, target.height);
+                
+                // Supply symbol (+)
+                ctx.strokeStyle = '#0a3d0a';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(target.x + 10, target.y + 4);
+                ctx.lineTo(target.x + 10, target.y + 16);
+                ctx.moveTo(target.x + 4, target.y + 10);
+                ctx.lineTo(target.x + 16, target.y + 10);
+                ctx.stroke();
+            });
+
+            document.getElementById('targetCount').textContent = targets.length;
+        }
+
+        function drawEnemies() {
+            enemies.forEach(enemy => {
+                ctx.fillStyle = '#ff5f5f'; // Red enemy plane
+                ctx.beginPath();
+                ctx.moveTo(enemy.x + 17.5, enemy.y);
+                ctx.lineTo(enemy.x, enemy.y + 25);
+                ctx.lineTo(enemy.x + 35, enemy.y + 25);
+                ctx.closePath();
+                ctx.fill();
+            });
+        }
+
+        function checkCollisions() {
+            // Player vs targets (collect)
+            targets.forEach((target, index) => {
+                if (player.x < target.x + target.width &&
+                    player.x + player.width > target.x &&
+                    player.y < target.y + target.height &&
+                    player.y + player.height > target.y) {
+                    
+                    targets.splice(index, 1);
+                    score += 10;
+                    document.getElementById('scoreDisplay').textContent = score;
+                    playStatic();
+                    
+                    if (Math.random() > 0.7) {
+                        const messages = ['Supply secured!', 'Good work!', 'HQ copies that!'];
+                        speakRadio(messages[Math.floor(Math.random() * messages.length)]);
+                    }
+                }
+            });
+
+            // Player vs enemies (hit!)
+            enemies.forEach((enemy, index) => {
+                if (player.x < enemy.x + enemy.width &&
+                    player.x + player.width > enemy.x &&
+                    player.y < enemy.y + enemy.height &&
+                    player.y + enemy.height > player.y) {
+                    
+                    playStatic();
+                    speakRadio('Contact! Enemy plane at your six!');
+                    
+                    if (score >= 10) score -= 5;
+                    document.getElementById('scoreDisplay').textContent = score;
+                }
+            });
+
+            // Check game over
+            if (score < -10) {
+                endGame();
+            }
+        }
+
+        function updatePositions() {
+            targets.forEach((target, index) => {
+                target.y += target.speed;
+                if (target.y > canvas.height) targets.splice(index, 1);
+            });
+
+            enemies.forEach((enemy, index) => {
+                enemy.y += enemy.speed;
+                if (enemy.y > canvas.height) enemies.splice(index, 1);
+            });
+        }
+
+        function gameLoop() {
+            if (!gameRunning) return;
+
+            ctx.fillStyle = '#0d140d'; // Dark green background
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            drawPlayer();
+            drawTargets();
+            drawEnemies();
+            checkCollisions();
+            updatePositions();
+
+            // Spawn new objects periodically
+            if (Math.random() < 0.02) spawnTarget();
+            if (Math.random() < 0.015) spawnEnemy();
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        function startGame() {
+            score = 0;
+            targets = [];
+            enemies = [];
+            player.x = canvas.width / 2 - player.width / 2;
+            document.getElementById('scoreDisplay').textContent = '0';
+            
+            // Initial briefing with static
+            playStatic();
+            speakRadio('Attention soldier! Your mission: Collect supply crates. Avoid enemy planes. Press start to begin transmission.');
+            
+            setTimeout(() => {
+                gameRunning = true;
+                gameLoop();
+            }, 3500);
+        }
+
+        function endGame() {
+            gameRunning = false;
+            playStatic();
+            speakRadio(`Transmission ended, soldier! Final score: ${score}. Good luck out there!`);
+            
+            ctx.fillStyle = 'rgba(0, 50, 30, 0.8)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#7fff7f';
+            ctx.font = '24px Courier New';
+            ctx.textAlign = 'center';
+            ctx.fillText('MISSION COMPLETE', canvas.width / 2, canvas.height / 2 - 30);
+            ctx.font = '18px Courier New';
+            ctx.fillText(`Final Score: ${score}`, canvas.width / 2, canvas.height / 2 + 10);
+        }
+
+        // ==================== INPUT HANDLING ====================
+        const keys = {};
+        
+        document.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+            
+            if (gameRunning) {
+                if (e.key === 'ArrowLeft' && player.x > 0) {
+                    player.x -= player.speed;
+                }
+                if (e.key === 'ArrowRight' && player.x < canvas.width - player.width) {
+                    player.x += player.speed;
+                }
+            }
+        });
+
+        document.addEventListener('keyup', (e) => keys[e.key] = false);
+
+        // ==================== BUTTON HANDLERS ====================
+        document.getElementById('startBtn').addEventListener('click', () => {
+            if (!gameRunning) startGame();
+            else speakRadio('Transmission already in progress, soldier!');
+        });
+
+        document.getElementById('speakBtn').addEventListener('click', () => {
+            const phrases = [
+                'What's your status?',
+                'Report to HQ!',
+                'Enemy movement detected.',
+                'Supply drop incoming!',
+                'Stay sharp out there!'
+            ];
+            playStatic();
+            speakRadio(phrases[Math.floor(Math.random() * phrases.length)]);
+        });
+
+        document.getElementById('pauseBtn').addEventListener('click', () => {
+            if (synth.speaking) synth.pause();
+            else if (synth.paused) synth.resume();
+            
+            const status = synth.paused ? 'Resumed' : 'Paused';
+            speakRadio(`Transmission ${status}`);
+        });
+
+        // Load voices on browser ready
+        window.addEventListener('load', () => {
+            synth.getVoices();
+        });
+    </script>
+</body>
+</html>
